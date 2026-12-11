@@ -1,0 +1,68 @@
+# One config builds both installers: NSIS .exe (Windows) and .dmg (macOS).
+# TODO before the public release: code-signing secrets (see ci/release.yml) — unsigned builds are for testing.
+appId: net.gitstel.apexcrm.dialer
+productName: ApexCRM Dialer
+copyright: ApexCRM
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - static/**/*
+  - assets/**/*
+  - package.json
+
+# Installers and the auto-update feed live in GitHub Releases of this repository.
+# The file names are fixed, so the web's Download button links to
+#   https://github.com/Kalitsev/ApexCRM-Dialer/releases/latest/download/ApexCRM-Dialer-mac.dmg
+#   https://github.com/Kalitsev/ApexCRM-Dialer/releases/latest/download/ApexCRM-Dialer-Setup.exe
+# The releases must be downloadable without signing in to GitHub (a public repository).
+publish:
+  provider: github
+  owner: Kalitsev
+  repo: ApexCRM-Dialer
+  releaseType: release
+
+# Deep link `apexcrm-dialer://…`: the web's fallback when the local server is not reachable,
+# and the way to launch an installed app that is not running.
+protocols:
+  - name: ApexCRM Dialer
+    schemes:
+      - apexcrm-dialer
+
+mac:
+  category: public.app-category.business
+  artifactName: ApexCRM-Dialer-mac.${ext}
+  target:
+    # dmg — what the user installs; zip — what auto-update downloads.
+    - target: dmg
+      arch:
+        - universal
+    - target: zip
+      arch:
+        - universal
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: ApexCRM Dialer uses the microphone for phone calls.
+
+dmg:
+  sign: false
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+
+nsis:
+  artifactName: ApexCRM-Dialer-Setup.${ext}
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: ApexCRM Dialer

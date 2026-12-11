@@ -1,0 +1,40 @@
+# Move this file to .github/workflows/release.yml.
+#
+# A version tag (v0.1.0 — the same version as in package.json) builds both installers and
+# publishes them to GitHub Releases, where the web's Download button and auto-update take them.
+#
+# Unsigned until these repository secrets exist (then pass them in `env` below):
+#   macOS   — CSC_LINK, CSC_KEY_PASSWORD, APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID
+#   Windows — CSC_LINK / CSC_KEY_PASSWORD of the code-signing certificate (or Azure Trusted Signing)
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            script: dist:mac
+          - os: windows-latest
+            script: dist:win
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run ${{ matrix.script }} -- --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
