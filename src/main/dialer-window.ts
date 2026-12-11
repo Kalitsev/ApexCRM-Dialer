@@ -53,6 +53,11 @@ export class DialerWindow {
   /** The system notification of the call that rings now. */
   private incomingNotification: Notification | null = null;
 
+  /** Counts the window's size changes, so only the last one is corrected (`keepContentSize`). */
+  private sizeTurn = 0;
+  /** The content size the page asked for last in compact mode. */
+  private askedSize: [number, number] | null = null;
+
   constructor(private readonly version: string) {}
 
   public create(): void {
@@ -252,6 +257,7 @@ export class DialerWindow {
     win.setMinimumSize(size.minWidth, size.minHeight);
     win.setContentSize(size.width, size.height);
     win.setResizable(mode === 'full');
+    this.askedSize = mode === 'compact' ? [size.width, size.height] : null;
     this.keepContentSize(win, size.width, size.height);
     win.setMaximizable(mode === 'full');
     win.center();
@@ -265,10 +271,11 @@ export class DialerWindow {
     }
     const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, Math.round(value)));
     const next = [clamp(width, COMPACT_WINDOW.minWidth, COMPACT_WINDOW.maxWidth), clamp(height, COMPACT_WINDOW.minHeight, COMPACT_WINDOW.maxHeight)];
-    const [currentWidth, currentHeight] = win.getContentSize();
-    if (next[0] === currentWidth && next[1] === currentHeight) {
+    // Against the size asked for last, not `getContentSize`: after `keepContentSize` the two differ on purpose.
+    if (this.askedSize && next[0] === this.askedSize[0] && next[1] === this.askedSize[1]) {
       return;
     }
+    this.askedSize = [next[0], next[1]];
     win.setResizable(true);
     win.setContentSize(next[0], next[1]);
     win.setResizable(false);
@@ -277,14 +284,37 @@ export class DialerWindow {
 
   /**
    * Windows: a fixed-size window has a thinner frame than a resizable one, and switching `resizable` keeps the
-   * outer size — the content comes out larger than asked (+8 × +25), a blank band around the call window.
-   * Sets the content size again once the window is back to its final frame.
+   * outer size — the page comes out larger than asked (+8 × +25 at 100 % scale), a blank band around the call
+   * window. `getContentSize` does not show it (it answers with the size asked for), so the page is asked for
+   * the viewport it really has, and the window is set again by the difference.
    */
   private keepContentSize(win: BrowserWindow, width: number, height: number): void {
-    const [currentWidth, currentHeight] = win.getContentSize();
-    if (currentWidth !== width || currentHeight !== height) {
-      win.setContentSize(width, height);
-    }
+    const turn = ++this.sizeTurn;
+    void (async () => {
+      let setWidth = width;
+      let setHeight = height;
+      // A fractional display scale rounds each step, so the first correction may leave a few px: up to three passes.
+      for (let pass = 0; pass < 3; pass++) {
+        // The page learns its new viewport a moment after the window is resized.
+        await new Promise(resolve => setTimeout(resolve, 60));
+        // A later resize has its own correction.
+        if (turn !== this.sizeTurn || win.isDestroyed() || win.isResizable()) {
+          return;
+        }
+        const viewport: unknown = await win.webContents.executeJavaScript('[window.innerWidth, window.innerHeight]');
+        if (turn !== this.sizeTurn || win.isDestroyed() || !Array.isArray(viewport)) {
+          return;
+        }
+        const extraWidth = Number(viewport[0]) - width;
+        const extraHeight = Number(viewport[1]) - height;
+        if (!Number.isFinite(extraWidth) || !Number.isFinite(extraHeight) || (Math.abs(extraWidth) <= 1 && Math.abs(extraHeight) <= 1)) {
+          return;
+        }
+        setWidth -= extraWidth;
+        setHeight -= extraHeight;
+        win.setContentSize(setWidth, setHeight);
+      }
+    })().catch(() => undefined);
   }
 
   /** A call rings: the window comes up above everything, the taskbar button / Dock icon asks for attention. */
