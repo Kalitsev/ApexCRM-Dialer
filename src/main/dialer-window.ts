@@ -252,6 +252,7 @@ export class DialerWindow {
     win.setMinimumSize(size.minWidth, size.minHeight);
     win.setContentSize(size.width, size.height);
     win.setResizable(mode === 'full');
+    this.keepContentSize(win, size.width, size.height);
     win.setMaximizable(mode === 'full');
     win.center();
   }
@@ -271,6 +272,19 @@ export class DialerWindow {
     win.setResizable(true);
     win.setContentSize(next[0], next[1]);
     win.setResizable(false);
+    this.keepContentSize(win, next[0], next[1]);
+  }
+
+  /**
+   * Windows: a fixed-size window has a thinner frame than a resizable one, and switching `resizable` keeps the
+   * outer size — the content comes out larger than asked (+8 × +25), a blank band around the call window.
+   * Sets the content size again once the window is back to its final frame.
+   */
+  private keepContentSize(win: BrowserWindow, width: number, height: number): void {
+    const [currentWidth, currentHeight] = win.getContentSize();
+    if (currentWidth !== width || currentHeight !== height) {
+      win.setContentSize(width, height);
+    }
   }
 
   /** A call rings: the window comes up above everything, the taskbar button / Dock icon asks for attention. */
